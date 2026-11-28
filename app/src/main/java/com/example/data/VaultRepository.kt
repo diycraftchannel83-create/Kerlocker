@@ -351,6 +351,11 @@ class VaultRepository(
         syncManifestToExternalFolderIfConnected()
     }
 
+    suspend fun importSelectedVaultFileIntoFolder(
+        folderUri: Uri,
+        selectedFileUri: Uri
+    ): String = storageManager.importSelectedVaultFileIntoFolder(folderUri, selectedFileUri)
+
     suspend fun inspectExternalVaultFolder(
         folderUri: Uri,
         recoveryPin: String? = null
