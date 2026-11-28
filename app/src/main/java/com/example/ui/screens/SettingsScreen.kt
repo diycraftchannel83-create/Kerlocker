@@ -80,9 +80,6 @@ fun SettingsScreen(
     onAutoLockToggle: (Boolean) -> Unit,
     onBlockScreenshotsToggle: (Boolean) -> Unit,
     onDeleteOriginalToggle: (Boolean) -> Unit,
-    onAddSourceFolder: (String) -> Unit,
-    onRemoveSourceFolder: (String) -> Unit,
-    getSourceFolderLabel: (String) -> String,
     onExternalVaultFolderSelected: (String?) -> Unit,
     onOpenExternalVault: () -> Unit,
     onMarkLaunchingExternalPicker: () -> Unit,
@@ -101,20 +98,6 @@ fun SettingsScreen(
             onExternalVaultFolderSelected(treeUri.toString())
         }
     }
-    val sourceFolderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { treeUri ->
-        onClearExternalPickerFlag()
-        if (treeUri != null) {
-            runCatching {
-                context.contentResolver.takePersistableUriPermission(
-                    treeUri,
-                    android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                        android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-                )
-            }
-            onAddSourceFolder(treeUri.toString())
-        }
-    }
-
     Scaffold(
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         topBar = {
@@ -263,82 +246,6 @@ fun SettingsScreen(
                     }
                 }
 
-                item {
-                    Card(
-                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        shape = RoundedCornerShape(18.dp)
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = Icons.Rounded.FolderOpen,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Text(
-                                    text = "Izin Folder Sumber (Hapus Otomatis Galeri)",
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-                            Text(
-                                text = "Android Scoped Storage melindungi file galeri dari penghapusan otomatis aplikasi lain. Hubungkan folder sumber (mis. DCIM/Camera, Pictures, Movies, atau Download) agar foto/video terenkripsi dapat langsung terhapus dari Galeri tanpa dialog konfirmasi.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                            val sourceFolders = uiState.securityPrefs.sourceFolderUris.toList()
-                            if (sourceFolders.isEmpty()) {
-                                Text(
-                                    text = "Belum ada folder sumber terhubung",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            } else {
-                                sourceFolders.forEach { folderUri ->
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(
-                                            text = getSourceFolderLabel(folderUri),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        IconButton(onClick = { onRemoveSourceFolder(folderUri) }) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Close,
-                                                contentDescription = "Putuskan folder sumber"
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                            androidx.compose.material3.OutlinedButton(
-                                onClick = {
-                                    onMarkLaunchingExternalPicker()
-                                    sourceFolderPicker.launch(null)
-                                },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("add_source_folder_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.CreateNewFolder,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text("Hubungkan Folder Sumber Galeri")
-                            }
-                        }
-                    }
-                }
 
                 item {
                     Card(
