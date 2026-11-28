@@ -145,6 +145,7 @@ fun VaultHomeScreen(
     onOpenSettings: () -> Unit,
     onOpenExternalVault: () -> Unit,
     onScanVaultBackground: () -> Unit = {},
+    onManualVaultImport: (Uri) -> Unit = {},
     onSortOrderChange: (GallerySortOrder) -> Unit,
     loadThumbnail: suspend (VaultFileEntity) -> Bitmap?
 ) {
@@ -185,6 +186,13 @@ fun VaultHomeScreen(
         if (uris.isNotEmpty() && albumId != null) {
             onImportUris(uris, albumId)
         }
+    }
+
+    val manualVaultImportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        onClearExternalPickerFlag()
+        if (uri != null) onManualVaultImport(uri)
     }
 
     val exportFolderLauncher = rememberLauncherForActivityResult(
@@ -436,8 +444,25 @@ fun VaultHomeScreen(
                                 uiState.vaultBackgroundScanSummary ?: "Scan hanya file terenkripsi .vault di folder BrankasKu untuk recovery album dan indeks file. Tidak memindai galeri atau foto di luar Vault.",
                                 style = MaterialTheme.typography.bodySmall
                             )
-                            OutlinedButton(onClick = onScanVaultBackground, enabled = uiState.vaultBackgroundScan == null) {
-                                Text("Scan File BrankasKu")
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                OutlinedButton(
+                                    onClick = {
+                                        onMarkLaunchingExternalPicker()
+                                        manualVaultImportLauncher.launch(arrayOf("*/*"))
+                                    },
+                                    modifier = Modifier.weight(1f).testTag("manual_vault_import_button")
+                                ) {
+                                    Icon(Icons.Rounded.Restore, contentDescription = null)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Import File Vault")
+                                }
+                                OutlinedButton(
+                                    onClick = onScanVaultBackground,
+                                    enabled = uiState.vaultBackgroundScan == null,
+                                    modifier = Modifier.weight(1f).testTag("scan_vault_folder_button")
+                                ) {
+                                    Text("Scan Folder")
+                                }
                             }
                         }
                     }
