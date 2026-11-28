@@ -969,13 +969,17 @@ class VaultRepository(
                     }
             }
             if (successfullyRemoved.isNotEmpty()) {
-                dao.deleteFilesByIds(successfullyRemoved.map { it.id })
-                removedCount = successfullyRemoved.size
                 val folderUri = securityPrefs.preferencesFlow.first().externalVaultFolderUri?.let(Uri::parse)
-                withContext(Dispatchers.IO) {
-                    storageManager.removeMirroredFilesFromFolder(folderUri, successfullyRemoved)
+                val mirrorsRemoved = withContext(Dispatchers.IO) {
+                    storageManager.removeMirroredFilesFromFolderStrict(folderUri, successfullyRemoved)
                 }
-                syncManifestToExternalFolderIfConnected()
+                if (mirrorsRemoved) {
+                    dao.deleteFilesByIds(successfullyRemoved.map { it.id })
+                    removedCount = successfullyRemoved.size
+                    syncManifestToExternalFolderIfConnected()
+                } else {
+                    firstFailure = firstFailure ?: "Ciphertext folder Brankas gagal dihapus; record database dipertahankan."
+                }
             }
         }
 
