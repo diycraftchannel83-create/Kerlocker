@@ -868,8 +868,17 @@ class BrankasViewModel(
                     Uri.parse(folderUri),
                     Uri.parse(selectedFileUri)
                 )
-                repository.inspectExternalVaultFolder(Uri.parse(folderUri)) to importedName
-            }.onSuccess { (result, importedName) ->
+                val directRecovery = runCatching {
+                    repository.restoreExternalEncryptedFile(
+                        folderUri = Uri.parse(folderUri),
+                        backupName = importedName,
+                        entry = null,
+                        overrideKey = repository.getActiveVaultKey()
+                    )
+                }
+                repository.inspectExternalVaultFolder(Uri.parse(folderUri)) to (importedName to directRecovery)
+            }.onSuccess { (result, importOutcome) ->
+                val (importedName, directRecovery) = importOutcome
                 _localState.update {
                     it.copy(
                         externalVaultState = ExternalVaultUiState(
@@ -884,9 +893,11 @@ class BrankasViewModel(
                         )
                     )
                 }
-                val importedDetected = result.entries.any { it.backupFileName == importedName }
-                val status = if (importedDetected) "File terdeteksi dalam daftar recovery." else "File tersalin; hasil deteksi belum dapat dibaca dengan kunci aktif."
-                _events.tryEmit(VaultEvent.ShowMessage("File Vault berhasil disalin ke folder recovery dan folder dipindai ulang. $status"));
+                val status = directRecovery.fold(
+                    onSuccess = { entity -> "File langsung masuk database dan berhasil dipulihkan: " + entity.originalName },
+                    onFailure = { error -> "File tersalin, tetapi recovery ke database gagal: " + (error.message ?: "kunci tidak cocok") }
+                )
+                _events.tryEmit(VaultEvent.ShowMessage("Import Vault selesai. $status"));
             }.onFailure { error ->
                 _localState.update {
                     it.copy(
