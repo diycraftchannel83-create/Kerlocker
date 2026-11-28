@@ -564,6 +564,7 @@ private fun VaultNavGraph(viewModel: BrankasViewModel) {
                 onFolderSelected = viewModel::setExternalVaultFolder,
                 onInspectFolder = viewModel::inspectExternalVaultFolder,
                 onImportRecoveryKeyFile = viewModel::importRecoveryKeyFile,
+                onImportManualVaultFile = viewModel::importManualVaultFile,
                 onRestoreEntry = { folderUri, entry ->
                     viewModel.restoreExternalEntry(folderUri, entry)
                 },
