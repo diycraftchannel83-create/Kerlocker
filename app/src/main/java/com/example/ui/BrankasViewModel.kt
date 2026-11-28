@@ -864,12 +864,12 @@ class BrankasViewModel(
             }
             runCatching {
                 repository.ensureActiveVaultKeyLoaded()
-                repository.importSelectedVaultFileIntoFolder(
+                val importedName = repository.importSelectedVaultFileIntoFolder(
                     Uri.parse(folderUri),
                     Uri.parse(selectedFileUri)
                 )
-                repository.inspectExternalVaultFolder(Uri.parse(folderUri))
-            }.onSuccess { result ->
+                repository.inspectExternalVaultFolder(Uri.parse(folderUri)) to importedName
+            }.onSuccess { (result, importedName) ->
                 _localState.update {
                     it.copy(
                         externalVaultState = ExternalVaultUiState(
@@ -884,10 +884,9 @@ class BrankasViewModel(
                         )
                     )
                 }
-                val importedCount = result.entries.count { entry ->
-                    entry.backupFileName.contains(".imported_")
-                }
-                _events.tryEmit(VaultEvent.ShowMessage("File Vault diimpor ke folder recovery dan folder dipindai ulang. $importedCount file hasil import manual terdeteksi."))
+                val importedDetected = result.entries.any { it.backupFileName == importedName }
+                val status = if (importedDetected) "File terdeteksi dalam daftar recovery." else "File tersalin; hasil deteksi belum dapat dibaca dengan kunci aktif."
+                _events.tryEmit(VaultEvent.ShowMessage("File Vault berhasil disalin ke folder recovery dan folder dipindai ulang. $status"));
             }.onFailure { error ->
                 _localState.update {
                     it.copy(
