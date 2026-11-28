@@ -514,6 +514,23 @@ class VaultStorageManager(
         }
     }
 
+    fun removeMirroredFilesFromFolderStrict(folderUri: Uri?, entities: List<VaultFileEntity>): Boolean {
+        if (entities.isEmpty()) return true
+        if (folderUri == null) return true
+        val vaultFolder = resolveOrCreateVaultSubfolder(folderUri, createIfMissing = false) ?: return false
+        entities.forEach { entity ->
+            listOf("${entity.id}.vault", "${entity.id}.thumb.vault").forEach { name ->
+                val doc = vaultFolder.findFile(name) ?: return@forEach
+                if (!doc.delete() && vaultFolder.findFile(name) != null) return false
+            }
+        }
+        return entities.all { entity ->
+            vaultFolder.findFile("${entity.id}.vault") == null &&
+                vaultFolder.findFile("${entity.id}.thumb.vault") == null
+        }
+    }
+
+
     private fun readHeaderPrefixBytes(uri: Uri): ByteArray? {
         return runCatching {
             context.contentResolver.openInputStream(uri)?.use { stream ->
