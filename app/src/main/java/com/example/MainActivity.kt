@@ -438,6 +438,14 @@ private fun VaultNavGraph(viewModel: BrankasViewModel) {
                 onOpenSettings = { navController.navigate(RouteSettings) },
                 onOpenExternalVault = { navController.navigate(RouteExternalVault) },
                 onScanVaultBackground = viewModel::startBackgroundVaultScan,
+                onManualVaultImport = { selectedUri ->
+                    val folderUri = uiState.securityPrefs.externalVaultFolderUri
+                    if (folderUri.isNullOrBlank()) {
+                        viewModel.emitMessage("Atur Folder Tujuan Brankas terlebih dahulu sebelum import file .vault.")
+                    } else {
+                        viewModel.importManualVaultFile(folderUri, selectedUri.toString())
+                    }
+                },
                 onSortOrderChange = viewModel::setGallerySortOrder,
                 loadThumbnail = viewModel::loadThumbnail
             )
