@@ -13,7 +13,6 @@ import com.example.biometric.BiometricAvailability
 import com.example.data.AlbumEntity
 import com.example.data.AlbumWithStats
 import com.example.data.BatchExportResult
-import com.example.data.DuplicateGroup
 import com.example.data.ExternalVaultEntry
 import com.example.data.GallerySortOrder
 import com.example.data.MediaCategory
@@ -72,14 +71,6 @@ data class PendingSourceDeletePrompt(
     val items: List<PendingSourceDeleteItem>
 )
 
-data class DuplicateScanUiState(
-    val isScanning: Boolean = false,
-    val hasScanned: Boolean = false,
-    val groups: List<DuplicateGroup> = emptyList(),
-    val scannedFiles: Int = 0,
-    val totalFilesToHash: Int = 0
-)
-
 data class VaultUiState(
     val isPrefsLoaded: Boolean = false,
     val isLocked: Boolean = true,
@@ -102,9 +93,6 @@ data class VaultUiState(
     val isRecoveringApp: Boolean = false,
     val lockoutTick: Long = 0L,
     val pendingSourceDeletePrompt: PendingSourceDeletePrompt? = null,
-    val cachedGalleryScanCount: Int = 0,
-    val cachedGalleryScanNames: List<String> = emptyList(),
-    val duplicateScanState: DuplicateScanUiState = DuplicateScanUiState(),
     val vaultBackgroundScan: ImportProgressState? = null,
     val vaultBackgroundScanSummary: String? = null
 )
@@ -125,8 +113,6 @@ class BrankasViewModel(
             biometricAvailability = BiometricAuthHelper.checkAvailability(application),
             isHardwareBackedKeystore = repository.isHardwareKeystoreBacked(),
             vaultInternalPath = repository.getVaultDirectoryDisplay(),
-            cachedGalleryScanCount = encryptionCoordinator.cachedGalleryScanCount(),
-            cachedGalleryScanNames = encryptionCoordinator.cachedGalleryScanNames()
         )
     )
 
@@ -160,16 +146,6 @@ class BrankasViewModel(
         } else {
             0L
         }
-        val syncedDuplicates = if (local.duplicateScanState.hasScanned) {
-            val fileById = files.associateBy { it.id }
-            val filteredGroups = local.duplicateScanState.groups.mapNotNull { group ->
-                val remaining = group.files.mapNotNull { fileById[it.id] }
-                if (remaining.size > 1) group.copy(files = remaining) else null
-            }
-            local.duplicateScanState.copy(groups = filteredGroups)
-        } else {
-            local.duplicateScanState
-        }
         local.copy(
             isPrefsLoaded = true,
             isSetupComplete = prefs.isSetupComplete,
@@ -179,7 +155,6 @@ class BrankasViewModel(
             lockoutSecondsRemaining = lockoutRemaining,
             importProgress = bgTuple.first,
             pendingSourceDeletePrompt = bgTuple.second,
-            duplicateScanState = syncedDuplicates
         )
     }.stateIn(
         scope = viewModelScope,
@@ -452,17 +427,6 @@ class BrankasViewModel(
         )
     }
 
-    fun scanGalleryAndCache() {
-        encryptionCoordinator.scanGalleryAndCache { names ->
-            _localState.update { it.copy(cachedGalleryScanCount = names.size, cachedGalleryScanNames = names) }
-        }
-    }
-
-    fun reuseCachedGalleryScan() {
-        encryptionCoordinator.reuseCachedGalleryScan()
-        _localState.update { it.copy(cachedGalleryScanCount = encryptionCoordinator.cachedGalleryScanCount(), cachedGalleryScanNames = encryptionCoordinator.cachedGalleryScanNames()) }
-    }
-
     fun dismissPendingSourceDeletePrompt() {
         encryptionCoordinator.dismissPendingSourceDeletePrompt()
     }
@@ -473,68 +437,6 @@ class BrankasViewModel(
 
     fun onSystemSourceDeleteUnavailable() {
         encryptionCoordinator.onSystemSourceDeleteUnavailable()
-    }
-
-    fun scanForDuplicates() {
-        if (_localState.value.duplicateScanState.isScanning) return
-        viewModelScope.launch {
-            _localState.update {
-                it.copy(
-                    duplicateScanState = it.duplicateScanState.copy(
-                        isScanning = true,
-                        scannedFiles = 0,
-                        totalFilesToHash = 0
-                    )
-                )
-            }
-            runCatching {
-                repository.ensureActiveVaultKeyLoaded()
-                repository.scanForDuplicates { scanned, total ->
-                    _localState.update {
-                        it.copy(
-                            duplicateScanState = it.duplicateScanState.copy(
-                                isScanning = true,
-                                scannedFiles = scanned,
-                                totalFilesToHash = total
-                            )
-                        )
-                    }
-                }
-            }.onSuccess { groups ->
-                _localState.update {
-                    it.copy(
-                        duplicateScanState = DuplicateScanUiState(
-                            isScanning = false,
-                            hasScanned = true,
-                            groups = groups
-                        )
-                    )
-                }
-            }.onFailure { err ->
-                _localState.update {
-                    it.copy(
-                        duplicateScanState = it.duplicateScanState.copy(isScanning = false)
-                    )
-                }
-                _events.tryEmit(
-                    VaultEvent.ShowMessage("Gagal memindai duplikat: ${err.localizedMessage ?: "kesalahan"}")
-                )
-            }
-        }
-    }
-
-    fun deleteDuplicateFiles(fileIds: List<String>) {
-        if (fileIds.isEmpty()) return
-        viewModelScope.launch {
-            runCatching { repository.deleteFiles(fileIds) }
-                .onSuccess {
-                    _events.tryEmit(VaultEvent.ShowMessage("${fileIds.size} file duplikat berhasil dihapus permanen"))
-                    scanForDuplicates()
-                }
-                .onFailure { error ->
-                    _events.tryEmit(VaultEvent.ShowMessage("Penghapusan gagal: ${error.localizedMessage ?: "kesalahan"}"))
-                }
-        }
     }
 
     fun moveFilesToAlbum(fileIds: List<String>, targetAlbumId: String) {
@@ -868,8 +770,17 @@ class BrankasViewModel(
                     Uri.parse(folderUri),
                     Uri.parse(selectedFileUri)
                 )
-                repository.inspectExternalVaultFolder(Uri.parse(folderUri)) to importedName
-            }.onSuccess { (result, importedName) ->
+                val directRecovery = runCatching {
+                    repository.restoreExternalEncryptedFile(
+                        folderUri = Uri.parse(folderUri),
+                        backupName = importedName,
+                        entry = null,
+                        overrideKey = repository.getActiveVaultKey()
+                    )
+                }
+                repository.inspectExternalVaultFolder(Uri.parse(folderUri)) to (importedName to directRecovery)
+            }.onSuccess { (result, importOutcome) ->
+                val (importedName, directRecovery) = importOutcome
                 _localState.update {
                     it.copy(
                         externalVaultState = ExternalVaultUiState(
@@ -884,9 +795,11 @@ class BrankasViewModel(
                         )
                     )
                 }
-                val importedDetected = result.entries.any { it.backupFileName == importedName }
-                val status = if (importedDetected) "File terdeteksi dalam daftar recovery." else "File tersalin; hasil deteksi belum dapat dibaca dengan kunci aktif."
-                _events.tryEmit(VaultEvent.ShowMessage("File Vault berhasil disalin ke folder recovery dan folder dipindai ulang. $status"));
+                val status = directRecovery.fold(
+                    onSuccess = { entity -> "File langsung masuk database dan berhasil dipulihkan: " + entity.originalName },
+                    onFailure = { error -> "File tersalin, tetapi recovery ke database gagal: " + (error.message ?: "kunci tidak cocok") }
+                )
+                _events.tryEmit(VaultEvent.ShowMessage("Import Vault selesai. $status"));
             }.onFailure { error ->
                 _localState.update {
                     it.copy(

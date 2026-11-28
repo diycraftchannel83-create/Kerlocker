@@ -870,49 +870,18 @@ class VaultRepository(
         return savedEntity
     }
 
-    suspend fun scanForDuplicates(
-        onProgress: (scanned: Int, total: Int) -> Unit = { _, _ -> }
-    ): List<DuplicateGroup> = withContext(Dispatchers.IO) {
-        val allFiles = dao.getAllFilesForMirror()
-        if (allFiles.size < 2) {
-            onProgress(allFiles.size, allFiles.size)
-            return@withContext emptyList()
-        }
-
-        val countBySize = allFiles.groupingBy { it.originalSizeBytes }.eachCount()
-        val needsHash = allFiles.filter { file ->
-            file.contentHash.isNullOrBlank() &&
-                ((countBySize[file.originalSizeBytes] ?: 0) > 1 || file.originalSizeBytes <= 0L)
-        }
-
-        val totalToScan = needsHash.size
-        val computedHashes = mutableMapOf<String, String>()
-        needsHash.forEachIndexed { idx, file ->
-            runCatching {
-                storageManager.computePlaintextSha256(file)
-            }.onSuccess { hash ->
-                computedHashes[file.id] = hash
-                dao.updateContentHash(file.id, hash)
-            }
-            onProgress(idx + 1, totalToScan)
-        }
-
-        val resolved = allFiles.map { file ->
-            val newHash = computedHashes[file.id]
-            if (newHash != null) file.copy(contentHash = newHash) else file
-        }
-        DuplicateDetector.groupExactDuplicates(resolved)
-    }
-
     suspend fun deleteFiles(fileIds: List<String>) {
         if (fileIds.isEmpty()) return
         val entities = dao.getFilesByIds(fileIds)
+        val folderUri = securityPrefs.preferencesFlow.first().externalVaultFolderUri?.let(Uri::parse)
+        val mirrorsRemoved = withContext(Dispatchers.IO) {
+            storageManager.removeMirroredFilesFromFolderStrict(folderUri, entities)
+        }
+        if (!mirrorsRemoved) {
+            throw IllegalStateException("Ciphertext di folder Brankas eksternal gagal dihapus. File lokal Vault dipertahankan.")
+        }
         entities.forEach { storageManager.deleteEncryptedAssets(it) }
         dao.deleteFilesByIds(fileIds)
-        val folderUri = securityPrefs.preferencesFlow.first().externalVaultFolderUri?.let(Uri::parse)
-        withContext(Dispatchers.IO) {
-            storageManager.removeMirroredFilesFromFolder(folderUri, entities)
-        }
         syncManifestToExternalFolderIfConnected()
     }
 
@@ -923,12 +892,13 @@ class VaultRepository(
     ) {
         storageManager.decryptToUri(fileEntity, destinationUri)
         if (removeFromVault) {
+            val folderUri = securityPrefs.preferencesFlow.first().externalVaultFolderUri?.let(Uri::parse)
+            val mirrorsRemoved = withContext(Dispatchers.IO) {
+                storageManager.removeMirroredFilesFromFolderStrict(folderUri, listOf(fileEntity))
+            }
+            if (!mirrorsRemoved) throw IllegalStateException("Ciphertext di folder Brankas gagal dihapus; file Vault lokal dipertahankan.")
             storageManager.deleteEncryptedAssets(fileEntity)
             dao.deleteFilesByIds(listOf(fileEntity.id))
-            val folderUri = securityPrefs.preferencesFlow.first().externalVaultFolderUri?.let(Uri::parse)
-            withContext(Dispatchers.IO) {
-                storageManager.removeMirroredFilesFromFolder(folderUri, listOf(fileEntity))
-            }
             syncManifestToExternalFolderIfConnected()
         }
     }
@@ -999,13 +969,17 @@ class VaultRepository(
                     }
             }
             if (successfullyRemoved.isNotEmpty()) {
-                dao.deleteFilesByIds(successfullyRemoved.map { it.id })
-                removedCount = successfullyRemoved.size
                 val folderUri = securityPrefs.preferencesFlow.first().externalVaultFolderUri?.let(Uri::parse)
-                withContext(Dispatchers.IO) {
-                    storageManager.removeMirroredFilesFromFolder(folderUri, successfullyRemoved)
+                val mirrorsRemoved = withContext(Dispatchers.IO) {
+                    storageManager.removeMirroredFilesFromFolderStrict(folderUri, successfullyRemoved)
                 }
-                syncManifestToExternalFolderIfConnected()
+                if (mirrorsRemoved) {
+                    dao.deleteFilesByIds(successfullyRemoved.map { it.id })
+                    removedCount = successfullyRemoved.size
+                    syncManifestToExternalFolderIfConnected()
+                } else {
+                    firstFailure = firstFailure ?: "Ciphertext folder Brankas gagal dihapus; record database dipertahankan."
+                }
             }
         }
 
