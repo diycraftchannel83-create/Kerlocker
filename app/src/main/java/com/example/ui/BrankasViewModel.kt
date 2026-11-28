@@ -856,6 +856,52 @@ class BrankasViewModel(
         }
     }
 
+    fun importManualVaultFile(folderUri: String, selectedFileUri: String) {
+        clearExternalPickerFlag()
+        viewModelScope.launch {
+            _localState.update {
+                it.copy(externalVaultState = it.externalVaultState.copy(isScanning = true, errorMessage = null))
+            }
+            runCatching {
+                repository.ensureActiveVaultKeyLoaded()
+                repository.importSelectedVaultFileIntoFolder(
+                    Uri.parse(folderUri),
+                    Uri.parse(selectedFileUri)
+                )
+                repository.inspectExternalVaultFolder(Uri.parse(folderUri))
+            }.onSuccess { result ->
+                _localState.update {
+                    it.copy(
+                        externalVaultState = ExternalVaultUiState(
+                            isScanning = false,
+                            folderDisplayName = result.folderDisplayName,
+                            hasRecoveryKey = result.hasRecoveryKey,
+                            needsRecoveryPin = result.needsRecoveryPin,
+                            wrongRecoveryPin = result.wrongRecoveryPin,
+                            unlockedWithRecoveryPin = result.unlockedWithRecoveryPin,
+                            entries = result.entries,
+                            activeOverrideKey = result.recoveredMasterKey ?: it.externalVaultState.activeOverrideKey
+                        )
+                    )
+                }
+                val importedCount = result.entries.count { entry ->
+                    entry.backupFileName.contains(".imported_")
+                }
+                _events.tryEmit(VaultEvent.ShowMessage("File Vault diimpor ke folder recovery dan folder dipindai ulang. $importedCount file hasil import manual terdeteksi."))
+            }.onFailure { error ->
+                _localState.update {
+                    it.copy(
+                        externalVaultState = it.externalVaultState.copy(
+                            isScanning = false,
+                            errorMessage = error.localizedMessage ?: "Import file Vault gagal"
+                        )
+                    )
+                }
+                _events.tryEmit(VaultEvent.ShowMessage("Import Vault gagal: ${error.message ?: "File tidak dapat dibaca"}"))
+            }
+        }
+    }
+
     fun restoreExternalEntry(
         folderUri: String,
         entry: ExternalVaultEntry,
