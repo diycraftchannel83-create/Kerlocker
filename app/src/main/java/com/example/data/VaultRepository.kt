@@ -870,40 +870,6 @@ class VaultRepository(
         return savedEntity
     }
 
-    suspend fun scanForDuplicates(
-        onProgress: (scanned: Int, total: Int) -> Unit = { _, _ -> }
-    ): List<DuplicateGroup> = withContext(Dispatchers.IO) {
-        val allFiles = dao.getAllFilesForMirror()
-        if (allFiles.size < 2) {
-            onProgress(allFiles.size, allFiles.size)
-            return@withContext emptyList()
-        }
-
-        val countBySize = allFiles.groupingBy { it.originalSizeBytes }.eachCount()
-        val needsHash = allFiles.filter { file ->
-            file.contentHash.isNullOrBlank() &&
-                ((countBySize[file.originalSizeBytes] ?: 0) > 1 || file.originalSizeBytes <= 0L)
-        }
-
-        val totalToScan = needsHash.size
-        val computedHashes = mutableMapOf<String, String>()
-        needsHash.forEachIndexed { idx, file ->
-            runCatching {
-                storageManager.computePlaintextSha256(file)
-            }.onSuccess { hash ->
-                computedHashes[file.id] = hash
-                dao.updateContentHash(file.id, hash)
-            }
-            onProgress(idx + 1, totalToScan)
-        }
-
-        val resolved = allFiles.map { file ->
-            val newHash = computedHashes[file.id]
-            if (newHash != null) file.copy(contentHash = newHash) else file
-        }
-        DuplicateDetector.groupExactDuplicates(resolved)
-    }
-
     suspend fun deleteFiles(fileIds: List<String>) {
         if (fileIds.isEmpty()) return
         val entities = dao.getFilesByIds(fileIds)
