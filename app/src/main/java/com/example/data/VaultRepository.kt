@@ -873,12 +873,15 @@ class VaultRepository(
     suspend fun deleteFiles(fileIds: List<String>) {
         if (fileIds.isEmpty()) return
         val entities = dao.getFilesByIds(fileIds)
+        val folderUri = securityPrefs.preferencesFlow.first().externalVaultFolderUri?.let(Uri::parse)
+        val mirrorsRemoved = withContext(Dispatchers.IO) {
+            storageManager.removeMirroredFilesFromFolderStrict(folderUri, entities)
+        }
+        if (!mirrorsRemoved) {
+            throw IllegalStateException("Ciphertext di folder Brankas eksternal gagal dihapus. File lokal Vault dipertahankan.")
+        }
         entities.forEach { storageManager.deleteEncryptedAssets(it) }
         dao.deleteFilesByIds(fileIds)
-        val folderUri = securityPrefs.preferencesFlow.first().externalVaultFolderUri?.let(Uri::parse)
-        withContext(Dispatchers.IO) {
-            storageManager.removeMirroredFilesFromFolder(folderUri, entities)
-        }
         syncManifestToExternalFolderIfConnected()
     }
 
@@ -889,12 +892,13 @@ class VaultRepository(
     ) {
         storageManager.decryptToUri(fileEntity, destinationUri)
         if (removeFromVault) {
+            val folderUri = securityPrefs.preferencesFlow.first().externalVaultFolderUri?.let(Uri::parse)
+            val mirrorsRemoved = withContext(Dispatchers.IO) {
+                storageManager.removeMirroredFilesFromFolderStrict(folderUri, listOf(fileEntity))
+            }
+            if (!mirrorsRemoved) throw IllegalStateException("Ciphertext di folder Brankas gagal dihapus; file Vault lokal dipertahankan.")
             storageManager.deleteEncryptedAssets(fileEntity)
             dao.deleteFilesByIds(listOf(fileEntity.id))
-            val folderUri = securityPrefs.preferencesFlow.first().externalVaultFolderUri?.let(Uri::parse)
-            withContext(Dispatchers.IO) {
-                storageManager.removeMirroredFilesFromFolder(folderUri, listOf(fileEntity))
-            }
             syncManifestToExternalFolderIfConnected()
         }
     }
