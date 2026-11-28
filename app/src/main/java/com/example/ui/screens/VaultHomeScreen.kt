@@ -145,16 +145,10 @@ fun VaultHomeScreen(
     onOpenSettings: () -> Unit,
     onOpenExternalVault: () -> Unit,
     onScanVaultBackground: () -> Unit = {},
-    onOpenDuplicateTracker: () -> Unit = {},
-    onScanGallery: () -> Unit = {},
-    onReuseCachedGalleryScan: () -> Unit = {},
-    cachedGalleryScanCount: Int = 0,
-    cachedGalleryScanNames: List<String> = emptyList(),
     onSortOrderChange: (GallerySortOrder) -> Unit,
     loadThumbnail: suspend (VaultFileEntity) -> Bitmap?
 ) {
     var showCreateAlbumDialog by remember { mutableStateOf(false) }
-    var showGalleryScanResults by remember { mutableStateOf(false) }
     var editingAlbum by remember { mutableStateOf<AlbumEntity?>(null) }
     var deletingAlbum by remember { mutableStateOf<AlbumWithStats?>(null) }
     var showMoveOnDeletePicker by remember { mutableStateOf<AlbumWithStats?>(null) }
@@ -172,22 +166,6 @@ fun VaultHomeScreen(
     }
 
     val targetAlbumId = pendingTargetAlbumId ?: uiState.albums.firstOrNull()?.album?.id
-
-    val galleryScanPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { granted ->
-        if (granted.values.any { it }) onScanGallery()
-    }
-    val requestGalleryScanPermissions = {
-        val permissions = if (Build.VERSION.SDK_INT >= 34) {
-            arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED)
-        } else if (Build.VERSION.SDK_INT >= 33) {
-            arrayOf(Manifest.permission.READ_MEDIA_IMAGES, Manifest.permission.READ_MEDIA_VIDEO)
-        } else {
-            arrayOf(Manifest.permission.READ_EXTERNAL_STORAGE)
-        }
-        galleryScanPermissionLauncher.launch(permissions)
-    }
 
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickMultipleVisualMedia()
@@ -299,27 +277,6 @@ fun VaultHomeScreen(
                         }
                     },
                     actions = {
-                        IconButton(
-                            onClick = requestGalleryScanPermissions,
-                            modifier = Modifier.testTag("gallery_scan_button")
-                        ) {
-                            Icon(Icons.Rounded.PhotoLibrary, contentDescription = "Scan galeri")
-                        }
-                        IconButton(
-                            onClick = onReuseCachedGalleryScan,
-                            modifier = Modifier.testTag("gallery_scan_reuse_button")
-                        ) {
-                            Icon(Icons.Rounded.History, contentDescription = "Gunakan hasil scan tersimpan")
-                        }
-                        IconButton(
-                            onClick = onOpenDuplicateTracker,
-                            modifier = Modifier.testTag("duplicate_tracker_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.FileCopy,
-                                contentDescription = "Lacak File Duplikat"
-                            )
-                        }
                         IconButton(
                             onClick = onOpenExternalVault,
                             modifier = Modifier.testTag("external_vault_button")
@@ -760,26 +717,6 @@ fun VaultHomeScreen(
                 }
             }
         }
-    }
-
-    if (showGalleryScanResults) {
-        AlertDialog(
-            onDismissRequest = { showGalleryScanResults = false },
-            title = { Text("Hasil Scan Galeri Tersimpan") },
-            text = {
-                Column(modifier = Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-                    Text("Total: $cachedGalleryScanCount media. Daftar ini disimpan untuk recovery tanpa scan ulang.", style = MaterialTheme.typography.bodySmall)
-                    Spacer(modifier = Modifier.height(8.dp))
-                    cachedGalleryScanNames.forEachIndexed { index, name ->
-                        Text("${index + 1}. $name", style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            },
-            confirmButton = {
-                Button(onClick = { showGalleryScanResults = false; onReuseCachedGalleryScan() }) { Text("Recovery dari indeks") }
-            },
-            dismissButton = { TextButton(onClick = { showGalleryScanResults = false }) { Text("Tutup") } }
-        )
     }
 
     if (showActionSheet) {
