@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.documentfile.provider.DocumentFile
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -92,6 +93,7 @@ fun ExternalVaultScreen(
     onFolderSelected: (String?) -> Unit,
     onInspectFolder: (folderUri: String, recoveryPin: String?) -> Unit,
     onImportRecoveryKeyFile: (folderUri: String, keyFileUri: String, pin: String) -> Unit,
+    onImportManualVaultFile: (folderUri: String, selectedFileUri: String) -> Unit,
     onRestoreEntry: (folderUri: String, entry: ExternalVaultEntry) -> Unit,
     onRestoreAll: (folderUri: String) -> Unit,
     onOpenExternalEntry: (folderUri: String, entry: ExternalVaultEntry) -> Unit,
@@ -143,6 +145,21 @@ fun ExternalVaultScreen(
         if (fileUri != null) {
             keyFilePinInput = recoveryPinInput
             pendingKeyFileUri = fileUri.toString()
+        }
+    }
+
+    val manualVaultFileLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { selectedUri: Uri? ->
+        onClearExternalPickerFlag()
+        if (selectedUri != null && folderUri != null) {
+            val name = runCatching { DocumentFile.fromSingleUri(context, selectedUri)?.name }.getOrNull().orEmpty()
+            if (name.endsWith(".vault", ignoreCase = true) && !name.endsWith(".thumb.vault", ignoreCase = true)) {
+                onImportManualVaultFile(folderUri, selectedUri.toString())
+            } else {
+                // Keep thumbnails and unrelated files out of recovery import.
+                android.widget.Toast.makeText(context, "Pilih file utama berekstensi .vault, bukan thumbnail atau file lain.", android.widget.Toast.LENGTH_LONG).show()
+            }
         }
     }
 
@@ -438,6 +455,29 @@ fun ExternalVaultScreen(
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
+                                }
+                            }
+                        }
+                        item {
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                shape = RoundedCornerShape(16.dp)
+                            ) {
+                                Column(modifier = Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text("Import Vault Manual", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                    Text("Pilih file .vault langsung dari file browser. File akan disalin ke folder recovery terhubung lalu dipindai. File sumber tidak dihapus.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    OutlinedButton(
+                                        onClick = {
+                                            onMarkLaunchingExternalPicker()
+                                            manualVaultFileLauncher.launch(arrayOf("*/*"))
+                                        },
+                                        enabled = !extState.isRestoring && !extState.isScanning,
+                                        modifier = Modifier.fillMaxWidth().testTag("manual_vault_import_button")
+                                    ) {
+                                        Icon(Icons.Rounded.UploadFile, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text("Pilih File .vault dari File Browser")
+                                    }
                                 }
                             }
                         }
