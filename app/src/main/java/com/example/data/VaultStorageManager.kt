@@ -534,6 +534,42 @@ class VaultStorageManager(
         return cryptoEngine.canDecryptPrefix(prefix, overrideKey)
     }
 
+    suspend fun importSelectedVaultFileIntoFolder(
+        folderUri: Uri,
+        selectedFileUri: Uri
+    ): String = withContext(Dispatchers.IO) {
+        val sourceName = runCatching {
+            DocumentFile.fromSingleUri(context, selectedFileUri)?.name
+        }.getOrNull()?.takeIf { it.isNotBlank() }
+            ?: throw IllegalArgumentException("Nama file Vault tidak dapat dibaca")
+        require(sourceName.endsWith(".vault", ignoreCase = true) && !sourceName.endsWith(".thumb.vault", ignoreCase = true)) {
+            "Pilih file Vault utama (.vault), bukan thumbnail .thumb.vault"
+        }
+        val source = DocumentFile.fromSingleUri(context, selectedFileUri)
+            ?: throw IllegalArgumentException("File yang dipilih tidak dapat dibuka")
+        require(source.isFile) { "Pilihan bukan file" }
+        val targetFolder = resolveOrCreateVaultSubfolder(folderUri, createIfMissing = true)
+            ?: throw IllegalStateException("Folder tujuan Vault tidak dapat dibuka")
+        val existing = targetFolder.findFile(sourceName)
+        val targetName = if (existing == null) sourceName else {
+            val base = sourceName.removeSuffix(".vault")
+            base + ".imported_" + System.currentTimeMillis() + ".vault"
+        }
+        val target = targetFolder.createFile("application/octet-stream", targetName)
+            ?: throw IllegalStateException("Tidak dapat membuat file di folder Vault tujuan")
+        try {
+            context.contentResolver.openInputStream(selectedFileUri)?.use { input ->
+                context.contentResolver.openOutputStream(target.uri, "w")?.use { output ->
+                    input.copyTo(output, bufferSize = VaultCryptoEngine.IO_BUFFER_SIZE)
+                } ?: throw IllegalStateException("Output stream tujuan tidak tersedia")
+            } ?: throw IllegalStateException("File pilihan tidak dapat dibaca")
+            targetName
+        } catch (error: Throwable) {
+            runCatching { target.delete() }
+            throw error
+        }
+    }
+
     suspend fun inspectExternalVaultFolder(
         folderUri: Uri,
         existingLocalIds: Set<String>,
