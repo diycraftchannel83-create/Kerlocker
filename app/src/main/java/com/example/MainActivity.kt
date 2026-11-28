@@ -63,7 +63,6 @@ import com.example.data.VaultFileFilter
 import com.example.ui.BrankasViewModel
 import com.example.ui.VaultEvent
 import com.example.ui.screens.AlbumDetailScreen
-import com.example.ui.screens.DuplicateTrackerScreen
 import com.example.ui.screens.ExternalVaultScreen
 import com.example.ui.screens.SecureViewerScreen
 import com.example.ui.screens.SettingsScreen
@@ -104,8 +103,6 @@ data class RouteExternalViewer(
     val createdAt: Long
 )
 
-@Serializable
-object RouteDuplicateTracker
 
 class MainActivity : FragmentActivity() {
 
@@ -441,11 +438,6 @@ private fun VaultNavGraph(viewModel: BrankasViewModel) {
                 onOpenSettings = { navController.navigate(RouteSettings) },
                 onOpenExternalVault = { navController.navigate(RouteExternalVault) },
                 onScanVaultBackground = viewModel::startBackgroundVaultScan,
-                onOpenDuplicateTracker = { navController.navigate(RouteDuplicateTracker) },
-                onScanGallery = viewModel::scanGalleryAndCache,
-                onReuseCachedGalleryScan = viewModel::reuseCachedGalleryScan,
-                cachedGalleryScanCount = uiState.cachedGalleryScanCount,
-                cachedGalleryScanNames = uiState.cachedGalleryScanNames,
                 onSortOrderChange = viewModel::setGallerySortOrder,
                 loadThumbnail = viewModel::loadThumbnail
             )
@@ -685,17 +677,5 @@ private fun VaultNavGraph(viewModel: BrankasViewModel) {
             )
         }
 
-        composable<RouteDuplicateTracker> {
-            DuplicateTrackerScreen(
-                uiState = uiState,
-                onBack = { navController.popBackStack() },
-                onScanDuplicates = viewModel::scanForDuplicates,
-                onDeleteDuplicateFiles = viewModel::deleteDuplicateFiles,
-                onOpenFile = { fileId ->
-                    navController.navigate(RouteSecureViewer(fileId = fileId))
-                },
-                loadThumbnail = viewModel::loadThumbnail
-            )
-        }
     }
 }
